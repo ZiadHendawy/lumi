@@ -14,7 +14,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import needs_db
 from livekit.agents import Agent, ToolError, llm
-from livekit.plugins import groq
+from livekit.plugins import deepgram, elevenlabs, groq
 
 import config
 import memory
@@ -47,6 +47,88 @@ def test_gemini_fallback_thinks_briefly(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     gemini = config.build_llm()._llm_instances[-1]
     assert gemini._opts.reasoning_effort == "low"
+
+
+def test_elevenlabs_voice_reports_word_timings(monkeypatch):
+    # The reason ElevenLabs is the voice: exact word timing for the read-along. If this
+    # turned false, AgentSession would quietly fall back to its estimate.
+    monkeypatch.setenv("ELEVEN_API_KEY", "test")
+    voice = config.build_tts(elevenlabs_voice=True)
+    assert isinstance(voice, elevenlabs.TTS)
+    assert voice.model == config.ELEVEN_MODEL
+    assert voice.capabilities.aligned_transcript
+
+
+def test_aura_is_the_voice_without_elevenlabs(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "test")
+    voice = config.build_tts(elevenlabs_voice=False)
+    assert isinstance(voice, deepgram.TTS)
+    # Why the voice isn't a FallbackAdapter of both: Aura has no word timings, and the
+    # adapter only keeps them when every voice in it does.
+    assert not voice.capabilities.aligned_transcript
+
+
+@pytest.mark.parametrize(
+    ("credits_left", "expected"),
+    [
+        (None, False),
+        (0, False),
+        (config.ELEVEN_MIN_CREDITS_LEFT - 1, False),
+        (config.ELEVEN_MIN_CREDITS_LEFT, True),
+        (20_000, True),
+    ],
+)
+def test_elevenlabs_only_while_enough_credits_are_left(credits_left, expected):
+    assert config.use_elevenlabs(credits_left) is expected
+
+
+@pytest.fixture
+async def elevenlabs_plan(monkeypatch):
+    """A local HTTP server standing in for ElevenLabs' subscription endpoint."""
+    fake = SimpleNamespace(status=200, delay=0, used=4_000, limit=10_000, keys=[])
+
+    async def subscription(request):
+        fake.keys.append(request.headers.get("xi-api-key"))
+        await asyncio.sleep(fake.delay)
+        if fake.status != 200:
+            return web.json_response({"detail": "nope"}, status=fake.status)
+        return web.json_response(
+            {"character_count": fake.used, "character_limit": fake.limit}
+        )
+
+    app = web.Application()
+    app.router.add_get("/v1/user/subscription", subscription)
+    server = TestServer(app)
+    await server.start_server()
+    url = str(server.make_url("/v1/user/subscription"))
+    monkeypatch.setattr(config, "ELEVEN_SUBSCRIPTION_URL", url)
+    monkeypatch.setenv("ELEVEN_API_KEY", "el-test")
+    yield fake
+    await server.close()
+
+
+async def test_elevenlabs_credits_left_is_limit_minus_used(elevenlabs_plan):
+    assert await config.elevenlabs_credits_left() == 6_000
+    assert elevenlabs_plan.keys == ["el-test"]
+
+
+async def test_no_elevenlabs_key_means_aura(monkeypatch):
+    # Collaborators without an ElevenLabs account still get a working voice.
+    monkeypatch.delenv("ELEVEN_API_KEY", raising=False)
+    assert await config.elevenlabs_credits_left() is None
+
+
+# 401 bad key or missing user_read permission, 429 rate limited, 500 broken.
+@pytest.mark.parametrize("status", [401, 429, 500])
+async def test_elevenlabs_errors_mean_aura(elevenlabs_plan, status):
+    elevenlabs_plan.status = status
+    assert await config.elevenlabs_credits_left() is None
+
+
+async def test_slow_elevenlabs_means_aura(elevenlabs_plan, monkeypatch):
+    monkeypatch.setattr(config, "ELEVEN_CHECK_TIMEOUT_SECONDS", 0.1)
+    elevenlabs_plan.delay = 1
+    assert await config.elevenlabs_credits_left() is None
 
 
 def test_tool_calls_from_groq_get_a_gemini_signature_and_gemini_keeps_its_own():

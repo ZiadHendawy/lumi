@@ -180,10 +180,31 @@ async def entrypoint(ctx: JobContext) -> None:
         )
     )
 
+    # The voice is chosen once per session: ElevenLabs while its free credits last,
+    # Aura otherwise. The check is one round trip before the room connects (capped at
+    # ELEVEN_CHECK_TIMEOUT_SECONDS); the database keeps waking up meanwhile, and the
+    # browser connects on page load, so the user rarely waits on it.
+    checked_at = time.monotonic()
+    credits_left = await config.elevenlabs_credits_left()
+    elevenlabs_voice = config.use_elevenlabs(credits_left)
+    logger.info(
+        "voice chosen",
+        extra={
+            "voice": "elevenlabs" if elevenlabs_voice else "aura",
+            "elevenlabs_credits_left": credits_left,
+            "seconds": round(time.monotonic() - checked_at, 3),
+        },
+    )
+
     session = AgentSession(
         stt=config.build_stt(),
         llm=config.build_llm(),
-        tts=config.build_tts(),
+        tts=config.build_tts(elevenlabs_voice),
+        # ElevenLabs says when each word is spoken, so Lumi's caption (and the
+        # read-along highlight) follows the real audio. Aura only aligns whole
+        # sentences, which would show a sentence at once, so it keeps LiveKit's
+        # word-by-word estimate instead.
+        use_tts_aligned_transcript=elevenlabs_voice,
         vad=ctx.proc.userdata["vad"],
         # v1-mini runs on the worker itself, so it's free. The default v1 goes through
         # LiveKit's cloud inference gateway when hosted, which may count against quota.

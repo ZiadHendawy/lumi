@@ -104,6 +104,9 @@ export const PRICES = {
   // Aura-2 per 1,000 characters.
   sttPerMinute: 0.0077,
   ttsPerThousandChars: 0.03,
+  // ElevenLabs Flash per 1,000 characters, elevenlabs.io/pricing/api (checked
+  // 2026-12-13). The voice while its free credits last; its model names start "eleven_".
+  elevenlabsPerThousandChars: 0.04,
   // Tavily pay-as-you-go, tavily.com/pricing. A basic search is one credit.
   searchPerCredit: 0.008,
   // LiveKit Cloud agent session minutes beyond those included (Ship and Scale plans),
@@ -129,7 +132,12 @@ export type UsageSum = {
 // page can name it instead of quietly counting it as free.
 export function costOf(usage: UsageSum): number | null {
   if (usage.kind === 'stt') return (usage.audio_seconds / 60) * PRICES.sttPerMinute;
-  if (usage.kind === 'tts') return (usage.characters / 1000) * PRICES.ttsPerThousandChars;
+  if (usage.kind === 'tts') {
+    const perThousand = usage.model.startsWith('eleven_')
+      ? PRICES.elevenlabsPerThousandChars
+      : PRICES.ttsPerThousandChars;
+    return (usage.characters / 1000) * perThousand;
+  }
   const price = PRICES.llm[usage.model];
   if (!price) return null;
   return (usage.input_tokens * price.input + usage.output_tokens * price.output) / 1_000_000;

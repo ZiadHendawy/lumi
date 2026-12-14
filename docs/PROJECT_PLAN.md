@@ -50,6 +50,8 @@
 | Editable memory (2026-11-13) | **The memory panel (Edit on the shelf) adds, changes and forgets facts through the agent, on a `lumi.memory` RPC**, and says what is kept, where and who reads it, with a link to the prompt in X-ray. **Capped at 20 facts of 40 + 120 characters.** | The user should control and see what Lumi keeps, not only speak it. Going through the agent keeps it the database's only writer, and the same `publish` path re-renders the prompt, so a typed fact is usable in the next reply and the chips show what was stored. The cost: editing needs the agent connected (it is, from page load, after its cold start). A Next.js route writing the table was rejected: a second writer, a new write-capable database role on Vercel, and the agent would need telling mid-session. The caps exist because every fact rides in every prompt. |
 | Web text can't delete (2026-11-13) | **After a web search in a turn, `delete_task` and `forget_fact` refuse until the user speaks again** (`tools.refuse_after_search`), on top of the prompt's warning. | The full eval run found gpt-oss-120b deleting tasks because a search result said to, 3/3, despite the prompt. Code owns the data, so code decides. Only the destructive tools are guarded: "find out what I need and add a task" still works after a search. Since then the board survived 3/3; the model still tries, gets refused, and doesn't retry. |
 | Voice paused on the live site (2026-11-20) | **One switch, `NEXT_PUBLIC_VOICE_PAUSED=1` on Vercel.** The page shows the real board on sample data, with a popup on arrival that says voice is paused and links to the repo, and never connects. A status line under the lantern came first, but it was easy to miss and a dim lantern that does nothing looks broken, so it became the popup. `/api/token` refuses with a 503, so a direct call can't start a room either. Temporary, until another demo that shares the LiveKit, Deepgram and Groq free tiers is done. | The page used to start an agent on every visit, before anyone tapped the lantern, so a CV link used the shared quota even when nobody talked. We rejected stopping the agent in LiveKit Cloud (visitors would wait 45 s and see "couldn't wake up") and a daily cap in the token route (needs storage, a new service). One name for page and server, so they can't disagree. |
+| Voice back on (2026-12-10) | **`NEXT_PUBLIC_VOICE_PAUSED` deleted on Vercel and redeployed.** The README's "paused" note is gone. The switch stays in the code as the kill switch (docs/LAUNCH_CHECKLIST.md). | The other demo that shared the LiveKit, Deepgram and Groq free tiers is switched off, so Lumi has the quota to itself for now. The page still connects on load, so every visit uses agent minutes; connecting on tap is next on the launch checklist. |
+| ElevenLabs voice (2026-12-13) | **ElevenLabs Flash is Lumi's voice while its free credits last, chosen once per session; Aura otherwise.** The agent asks ElevenLabs for the credits left at session start (≥1,000 → ElevenLabs, with `use_tts_aligned_transcript`); no key, an error or a 2 s timeout means Aura. | Fixes the read-along's known limit: Aura aligns only whole sentences, so the highlighted word was LiveKit's estimate, while ElevenLabs reports when each word is spoken. Still $0: the free tier (~20 min of audio a month) is too small to be the only voice, so Aura stays as the fallback and the live site never goes silent. Rejected: `tts.FallbackAdapter` (keeps word timings only if every voice has them, so it would drop them for good) and a manual env switch (the site would lose its voice mid-month until someone noticed). Not the ElevenLabs Agents platform: Lumi keeps its own pipeline (TECH_STACK §0). Cost: one round trip before the room connects, logged as `voice chosen`. |
 
 ## Guiding principles
 1. **Infra first.** Get a working voice loop deployed end to end before any product work.
@@ -74,11 +76,11 @@ Browser (Next.js) ──token──▶ /api/token (Next.js route, Vercel)
    │ WebRTC audio  ▲ text stream "lumi.board" (whole board as JSON after every change)
    ▼               │
 LiveKit Cloud ◀──▶ Agent worker (Python, LiveKit Cloud)
-                     STT Deepgram → LLM Groq gpt-oss-120b → gpt-oss-20b → Gemini → TTS Deepgram Aura
+                     STT Deepgram → LLM Groq gpt-oss-120b → gpt-oss-20b → Gemini → TTS ElevenLabs Flash (or Aura)
                      tools: tasks + facts (Neon Postgres), web search (Tavily)
 ```
 
-**Life of one voice turn:** user speaks → VAD/turn detector decides they've finished → Deepgram transcript → Groq LLM (may call a tool) → tool writes to Postgres and pushes the board to the browser → Deepgram Aura streams the spoken confirmation back. Each stage's latency is logged, including how far the board update lands ahead of the voice.
+**Life of one voice turn:** user speaks → VAD/turn detector decides they've finished → Deepgram transcript → Groq LLM (may call a tool) → tool writes to Postgres and pushes the board to the browser → the voice (ElevenLabs Flash while its credits last, else Deepgram Aura) streams the spoken confirmation back. Each stage's latency is logged, including how far the board update lands ahead of the voice.
 
 **Agent ↔ browser contract** (the only coupling between `agent/` and `web/`):
 1. `lumi.board` text stream, agent → browser: `{"tasks": [{id, title, body, priority, target_date, done, updated_at}], "facts": {key: value}, "change": {action, task_id, title, fields} | null}`. It's sent when the user joins (at page load) and after every change, facts included.
@@ -91,7 +93,7 @@ LiveKit Cloud ◀──▶ Agent worker (Python, LiveKit Cloud)
 | Layer | Choice | Why |
 |---|---|---|
 | Realtime + agent | **LiveKit** Cloud (free) + LiveKit Agents (Python) | Handles audio, turn-taking and interruptions for us |
-| STT / LLM / TTS | Deepgram / Groq gpt-oss-120b → gpt-oss-20b → Gemini Flash-Lite / Deepgram Aura | Fast and $0. Swappable through config. |
+| STT / LLM / TTS | Deepgram / Groq gpt-oss-120b → gpt-oss-20b → Gemini Flash-Lite / ElevenLabs Flash while its free credits last, else Deepgram Aura | Fast and $0. Swappable through config. ElevenLabs gives exact word timing for the read-along. |
 | Token API | One Next.js API route | No separate backend |
 | Memory | Neon Postgres, `tasks` and `facts` tables | Persists across sessions. Plain SQL. |
 | Identity | Anonymous UUID in localStorage | No login for a first-time user |
@@ -148,13 +150,9 @@ To keep evals stable, use a fixed model and temperature 0, and assert on **tool 
 - ~~Rewrite `README.md` as the front door~~ **Done:** what Lumi is, the live URL, a tour of the page, how it works, the deep dive, and "How it was planned" pointing here.
 - ~~Move `PROJECT_PLAN.md` and `TECH_STACK.md` into `docs/`~~ **Done 2026-11-13**, with every link fixed (README, CLAUDE.md, code comments).
 - ~~Reword the lines written for us rather than an outside reader~~ **Done 2026-11-13** (CLAUDE.md's simplicity rule, the CODE_MAP line, the file-count rule that no longer matched the code).
-- ~~Close or answer every open question~~ **Done 2026-11-13.** Repo visibility moved to the launch checklist below, since it is decided at launch.
+- ~~Close or answer every open question~~ **Done 2026-11-13.** Repo visibility moved to the launch checklist, since it is decided at launch.
 
-**Launch checklist.**
-- [ ] Voice smoke check on the live URL, desktop and phone (docs/SMOKE_TEST.md, "Polish" section).
-- [ ] Demo video: 3–5 minutes, also the backup if the live demo hits a cold start or a quota.
-- [ ] Repo visibility: make the repo public.
-- [ ] Share the live URL, the repo and the demo video.
+**Launch checklist.** Moved to [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) on 2026-11-21 and grown into the full public launch: own quotas, secrets, rate limiting, identity, privacy, monitoring, domain and the LinkedIn post. The four items that were here are in it (smoke check and demo video still open; the repo is public).
 
 **M2 deep dives: one theme, *voice control you can trust*.** A voice-only edit has three ways to fail. It's slow, so you wait. It's wrong, so the wrong task changes. Or it's invisible, so you can't tell what happened. We take on one failure mode per angle:
 1. **Correctness:** code owns state, and the model only maps words to tool calls. Ground truth sits in the prompt (the current board and a 14-day calendar). Priority is an enum in both the tool schema and a SQL `CHECK`. Dates are validated, every query is scoped to the user, and the spoken confirmation is built from the row actually stored. Deletes are soft, with undo. Measured by the eval suite's pass rate, including dates with and without the calendar.

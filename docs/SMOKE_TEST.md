@@ -41,6 +41,7 @@ Run on the **live URL** at the end of each milestone, on desktop Chrome and one 
 - [ ] **End a session:** the card says what got done ("2 tasks added · 1 done"), with no timings.
 - [ ] **Fixed replies:** "Thanks." Lumi answers at once, and X-ray shows the model as "fixed reply".
 - [ ] **Read-along:** while Lumi reads the board, the spoken word is highlighted and each card lights as its title is said.
+- [ ] **Voice:** `lk agent logs` has a `voice chosen` line per session. With ElevenLabs credits left it says `elevenlabs`, and the highlight lands on each word as it is heard; with `ELEVEN_API_KEY` removed it says `aura` and Lumi still talks.
 - [ ] **Keys:** Space starts and mutes, Esc ends.
 
 ## Reliability, logs and secrets

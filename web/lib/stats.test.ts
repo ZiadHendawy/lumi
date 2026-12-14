@@ -77,6 +77,10 @@ test('speech-to-text costs per minute and the voice per 1,000 characters', () =>
   close(costOf(usage({ kind: 'tts', model: 'aura-2-andromeda-en', characters: 3000 })), 3 * PRICES.ttsPerThousandChars);
 });
 
+test('ElevenLabs characters are priced as ElevenLabs, not as Aura', () => {
+  close(costOf(usage({ kind: 'tts', model: 'eleven_flash_v2_5', characters: 3000 })), 3 * PRICES.elevenlabsPerThousandChars);
+});
+
 test('a model with no list price is named, not counted as free', () => {
   assert.equal(costOf(usage({ kind: 'llm', model: 'qwen/qwen3.8-27b', input_tokens: 1000 })), null);
   const summary = costSummary([usage({ kind: 'llm', model: 'qwen/qwen3.8-27b', input_tokens: 1000 })], 0, 1);

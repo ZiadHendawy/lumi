@@ -7,6 +7,7 @@ dependencies = [
     "aiohttp~=3.14",
     "livekit-agents~=1.8",
     "livekit-plugins-deepgram",
+    "livekit-plugins-elevenlabs>=1.8.11",
     "livekit-plugins-groq",
     "livekit-plugins-openai",
     "livekit-plugins-silero",
