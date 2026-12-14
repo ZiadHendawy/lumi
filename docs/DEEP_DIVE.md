@@ -35,7 +35,7 @@ Groq's free tier was the constraint all day. gpt-oss-120b was at its 200K tokens
 | Tool: SQL + board push | 0.96–1.34 s live; 4 queries × 220 ms from the Mac | live, offline |
 | LLM call 2: first token of the reply | 0.64 s live; qwen 0.40 s (0.37–0.44, n=3) offline | live, offline |
 | TTS first audio (Aura) | 0.25–0.30 s live; 0.35 s (0.34–0.92, n=8) offline | live, offline |
-| TTS first audio (ElevenLabs Flash, the voice since 2026-12-13) | 0.19 s (0.17–1.32, n=5) offline, vs Aura 0.27 s (0.27–0.28, n=5) in the same run (2026-12-14, dev Mac). One slow run (1.3 s), not yet explained. Live: read `tts_ttfb` from `turn latency` lines once deployed | offline |
+| TTS first audio (ElevenLabs Flash, the voice since 2026-12-13) | 0.19 s (0.17–1.32, n=5) offline, vs Aura 0.27 s (0.27–0.28, n=5) in the same run (2026-12-14, dev Mac). One slow run (1.3 s), not yet explained. A second run (n=2) had Aura 0.19 s and ElevenLabs 0.22 s, so the two are within run-to-run variation: ElevenLabs is chosen for the word timings, not for speed. Live: read `tts_ttfb` from `turn latency` lines once deployed | offline |
 
 **A plain reply** ("what's on my board?") skips the tool and the second call. Offline first token on qwen: 0.53 s (0.41–0.63, n=3). The M0 smoke test, with a smaller prompt and no tools, saw e2e 0.63–2.56 s (median ~0.9 s).
 

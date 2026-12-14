@@ -170,8 +170,8 @@ flowchart TD
 
 **`entrypoint`** runs once per room:
 
-1. starts the Neon connect (`memory.connect`) while the room connect runs, so they overlap;
-2. chooses the voice (`config.elevenlabs_credits_left`, logged as `voice chosen`) and builds the `AgentSession` from `config.py`, with the local `v1-mini` turn detector and, with ElevenLabs, `use_tts_aligned_transcript` so captions follow the real word timings;
+1. starts the Neon connect (`memory.connect`) and the ElevenLabs credit check (`config.elevenlabs_credits_left`), then connects to the room, so all three overlap;
+2. chooses the voice (logged as `voice chosen`) and builds the `AgentSession` from `config.py`, with the local `v1-mini` turn detector and `use_tts_aligned_transcript`, so captions follow ElevenLabs' word timings (LiveKit ignores it on Aura, which has none);
 3. waits for the browser and builds the per-session `tools.SessionState` with its identity as the user id;
 4. reads the board and facts once, pushes them (`change: None`), and renders the prompt from the same rows;
 5. starts the session, then registers the RPCs.
@@ -192,6 +192,7 @@ flowchart TD
 | `session_usage_updated` | `record_usage` | Saves only what changed (`usage_delta`) to `provider_usage` |
 | `user_state_changed` | `end_when_idle` | Ends after 3 min of silence (a `call_later` timer also caps a session at 10 min) |
 | `error` | `apologise_if_no_model_answered` | Says a fixed sorry line when every model in the chain failed |
+| `error` | `switch_to_aura_if_voice_failed` | When ElevenLabs fails for good mid-session (e.g. credits ran out), moves the session to Aura (`Agent.update_options(tts=...)`) and says `VOICE_CUT_OUT` |
 
 Metrics writes go through `write_metrics`, which uses `run_beside`: they run beside the conversation, so no turn waits on them, and a failure is logged, not raised.
 
@@ -243,6 +244,7 @@ What the model reads, kept short because every request re-sends it.
 - `greeting`: the coded greeting (empty board, all done, or the number of open tasks).
 - `FIXED_REPLIES` / `fixed_reply`: a table of exact phrases (thanks, hello, can you hear me, bye, never mind) and their replies, matched on the whole utterance ignoring case and punctuation. Anything longer goes to the model.
 - `NO_MODEL_ANSWERED`: the sorry line.
+- `VOICE_CUT_OUT`: said in Aura's voice after ElevenLabs fails mid-reply. It points at the board rather than asking to repeat, because the lost reply's change already happened.
 
 ### `config.py`
 

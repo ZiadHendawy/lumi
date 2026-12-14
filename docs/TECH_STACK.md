@@ -93,9 +93,11 @@ Figures marked "third-party" come from pricing write-ups. Figures marked "measur
 
 - **One voice per session, chosen at the start** (`config.elevenlabs_credits_left`, `use_elevenlabs`). The agent asks ElevenLabs' `GET /v1/user/subscription` how many credits are left. ElevenLabs is used if 1,000 or more are left (a margin so a session doesn't lose its voice halfway). No key, an error, or no answer within 2 s means Aura, so the live site never goes silent and a collaborator without an ElevenLabs account still has a voice.
 - **Not a `tts.FallbackAdapter`.** The adapter keeps word timings only if *every* voice in it has them (`aligned_transcript=all(...)` in its source), and Aura doesn't, so ElevenLabs → Aura would lose exact timing on every session, which is the reason for the change.
-- **`use_tts_aligned_transcript` is on only with ElevenLabs.** For Aura it would align whole sentences and show a sentence at once, worse than LiveKit's word-by-word estimate.
+- **If ElevenLabs fails mid-session** (the check is once per session, and up to five sessions share the credits), `switch_to_aura_if_voice_failed` moves that session to Aura with `Agent.update_options(tts=...)` and Lumi says one fixed line. Without it, LiveKit drops the reply unspoken and closes the session after three such failures.
+- **`use_tts_aligned_transcript` is always on.** LiveKit applies it only when the active voice reports word timings (`aligned_transcript` in the TTS capabilities, checked per reply), so it changes nothing on Aura and keeps working after a switch.
 - **The key needs the "User: Read" permission** if you restrict it, or the credit check fails and Lumi uses Aura.
-- **Cost of the check:** one round trip before the room connects, while the database is waking up. The `voice chosen` log line records how long it took.
+- **Cost of the check:** none in the usual case. It starts with the database wake-up and runs while the room connects; it only delays startup if ElevenLabs is slower than the connect, by at most the 2 s timeout. The `voice chosen` log line records when it finished.
+- **Free plan terms:** non-commercial use only, and published audio must credit ElevenLabs ([help center](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). The page shows "voice by elevenlabs.io or Deepgram Aura" under the tagline. A commercial launch needs a paid ElevenLabs plan, or Aura only.
 
 ---
 

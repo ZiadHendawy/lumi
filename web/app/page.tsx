@@ -23,6 +23,14 @@ export default function Page() {
           Lumi
         </h1>
         <p className="tagline">a task board you run by voice</p>
+        {/* ElevenLabs' free plan asks for a credit wherever its audio is published.
+            Lumi falls back to Deepgram Aura when the month's credits run out. */}
+        {!paused && (
+          <p className="voice-credit">
+            voice by <a href="https://elevenlabs.io" target="_blank" rel="noopener noreferrer">elevenlabs.io</a> or
+            Deepgram Aura
+          </p>
+        )}
       </header>
       {/* Paused never connects, so a visit starts no room and no agent. */}
       {paused ? <PausedBoard /> : <VoiceSession />}

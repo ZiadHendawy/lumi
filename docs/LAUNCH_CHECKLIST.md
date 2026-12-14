@@ -31,7 +31,7 @@ These change what gets built, so answer them before starting. Record each answer
 Free plans are per project, so separate accounts give Lumi its own quota at $0.
 
 - [ ] Create a LiveKit Cloud project for Lumi only and deploy the agent there.
-- [ ] Give Lumi its own Groq, Gemini, Deepgram and Tavily keys.
+- [ ] Give Lumi its own Groq, Gemini, Deepgram, Tavily and ElevenLabs keys.
 - [ ] Use separate keys for production, local development and CI. On 2026-11-12 testing used up the day's Groq quota that the live site needed.
 - [ ] Update the Vercel, GitHub Actions and LiveKit agent secrets to the new keys.
 - [ ] Remove the old shared keys from every Lumi environment.
@@ -80,7 +80,7 @@ There is no login: each browser gets a random anonymous id (a UUID in localStora
 
 ## 5. Privacy and data (Phase 2)
 
-- [ ] A privacy page that says, in plain words, what goes where: voice to Deepgram (speech to text and back), text to Groq and, as a fallback, Google Gemini, and tasks and facts to Neon Postgres. Searches go to Tavily.
+- [ ] A privacy page that says, in plain words, what goes where: voice to Deepgram (speech to text and back), text to Groq and, as a fallback, Google Gemini, and tasks and facts to Neon Postgres. Searches go to Tavily. Lumi's replies (text) go to ElevenLabs to be spoken.
 - [ ] A consent line before the mic turns on, linking to the privacy page.
 - [ ] "Delete everything": removes this browser's tasks and facts for good, done through the agent (the database's only writer).
 - [ ] Soft-deleted tasks are purged after a set number of days, and the privacy page says how long.
@@ -157,5 +157,6 @@ After:
 
 - [ ] LiveKit Ship: 5,000 minutes a month, 20 sessions at once, no cold start.
 - [ ] Paid Groq, Gemini and Deepgram: no daily caps, and no training on prompts.
+- [ ] ElevenLabs: its free plan is non-commercial and needs a credit on the page (already shown). A paid plan for commercial use, or Aura only.
 - [ ] Vercel Pro if Lumi becomes commercial (Hobby is for non-commercial use only).
 - [ ] Accounts, if people want their board on more than one device.

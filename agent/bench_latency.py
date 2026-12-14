@@ -26,7 +26,7 @@ from datetime import date, datetime
 import aiohttp
 from dotenv import load_dotenv
 from livekit import api, rtc
-from livekit.agents import APIConnectOptions, llm
+from livekit.agents import APIConnectOptions, APIError, llm
 from livekit.plugins import deepgram, elevenlabs
 
 import config
@@ -272,36 +272,46 @@ async def bench_push(runs: int) -> None:
 async def bench_tts(runs: int) -> None:
     # The greeting, as the session streams it to the voice. Outside a LiveKit job there
     # is no shared HTTP session, so the bench passes its own (same voices as config).
-    # ElevenLabs is timed only when ELEVEN_API_KEY is set; each run spends half a credit
-    # per character of the greeting, from the same free monthly credits as the live site.
     text = prompt.greeting(BOARD)
     print(f"greeting: {text!r}")
     async with aiohttp.ClientSession() as http:
         voices = {"Aura": deepgram.TTS(model=config.TTS_VOICE, http_session=http)}
-        if os.getenv("ELEVEN_API_KEY"):
+        # Each ElevenLabs run spends credits from the live site's monthly allowance, so
+        # it is timed only when the live site would use it too (same threshold).
+        credits_left = await config.elevenlabs_credits_left()
+        if config.use_elevenlabs(credits_left):
             voices["ElevenLabs"] = elevenlabs.TTS(
                 model=config.ELEVEN_MODEL,
                 voice_id=config.ELEVEN_VOICE_ID,
                 http_session=http,
             )
+        else:
+            print(f"  ElevenLabs skipped: no key or too few credits ({credits_left})")
         for name, tts in voices.items():
             tts.prewarm()  # the session opens the voice's socket before the first turn
             await asyncio.sleep(2)
             firsts = []
-            for _ in range(runs):
-                start = time.perf_counter()
-                stream = tts.stream()
-                stream.push_text(text)
-                stream.end_input()
-                first = None
-                # Read to the end, as playback does, so the socket goes back to the pool.
-                async for _audio in stream:
-                    first = first or time.perf_counter() - start
-                firsts.append(first)
-                await stream.aclose()
-                await asyncio.sleep(1)
-            await tts.aclose()
-            print(f"  first audio from {name:<10}  {summary(firsts)}")
+            try:
+                for _ in range(runs):
+                    start = time.perf_counter()
+                    stream = tts.stream()
+                    stream.push_text(text)
+                    stream.end_input()
+                    first = None
+                    # Read to the end, as playback does, so the socket goes back to the pool.
+                    async for _audio in stream:
+                        first = first or time.perf_counter() - start
+                    if first is not None:
+                        firsts.append(first)
+                    await stream.aclose()
+                    await asyncio.sleep(1)
+            except APIError as e:
+                # One voice failing (credits, permissions) still prints the other's.
+                print(f"  {name} failed: {e}")
+            finally:
+                await tts.aclose()
+            if firsts:
+                print(f"  first audio from {name:<10}  {summary(firsts)}")
 
 
 def main() -> None:
