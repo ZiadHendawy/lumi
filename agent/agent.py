@@ -24,7 +24,7 @@ from livekit.agents import (
     cli,
     inference,
 )
-from livekit.plugins import silero
+from livekit.plugins import elevenlabs, silero
 
 import config
 import memory
@@ -112,6 +112,26 @@ def apologise_if_no_model_answered(session: AgentSession, ev: ErrorEvent) -> Non
         session.say(prompt.NO_MODEL_ANSWERED, add_to_chat_ctx=False)
 
 
+def switch_to_aura_if_voice_failed(session: AgentSession, ev: ErrorEvent) -> None:
+    # The credits are checked once, at session start, and up to five sessions share
+    # them, so ElevenLabs can run out mid-session. After its retries LiveKit drops
+    # that reply unspoken, and it closes the session after three such failures. One
+    # failure is enough to move to Aura for the rest of the session. The board change
+    # (if any) already happened, so Lumi says so instead of asking to repeat it.
+    if (
+        ev.error.type == "tts_error"
+        and not ev.error.recoverable
+        and isinstance(ev.source, elevenlabs.TTS)
+    ):
+        logger.warning(
+            "ElevenLabs failed, switching to Aura", extra={"error": str(ev.error.error)}
+        )
+        session.current_agent.update_options(
+            tts=config.build_tts(elevenlabs_voice=False)
+        )
+        session.say(prompt.VOICE_CUT_OUT, add_to_chat_ctx=False)
+
+
 def usage_delta(before, after) -> dict | None:
     """What one model used between two of a session's running totals (a row of
     provider_usage), or None if nothing changed. `before` is None the first time."""
@@ -181,18 +201,24 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     # The voice is chosen once per session: ElevenLabs while its free credits last,
-    # Aura otherwise. The check is one round trip before the room connects (capped at
-    # ELEVEN_CHECK_TIMEOUT_SECONDS); the database keeps waking up meanwhile, and the
-    # browser connects on page load, so the user rarely waits on it.
-    checked_at = time.monotonic()
-    credits_left = await config.elevenlabs_credits_left()
+    # Aura otherwise. Asked now, so the check runs while the room connects and only
+    # adds to startup if ElevenLabs is slower than the connect (at most
+    # ELEVEN_CHECK_TIMEOUT_SECONDS).
+    credits_checking = asyncio.create_task(config.elevenlabs_credits_left())
+
+    await ctx.connect()
+    logger.info(
+        "room connected", extra={"seconds": round(time.monotonic() - job_started, 3)}
+    )
+
+    credits_left = await credits_checking
     elevenlabs_voice = config.use_elevenlabs(credits_left)
     logger.info(
         "voice chosen",
         extra={
             "voice": "elevenlabs" if elevenlabs_voice else "aura",
             "elevenlabs_credits_left": credits_left,
-            "seconds": round(time.monotonic() - checked_at, 3),
+            "seconds": round(time.monotonic() - job_started, 3),
         },
     )
 
@@ -201,10 +227,9 @@ async def entrypoint(ctx: JobContext) -> None:
         llm=config.build_llm(),
         tts=config.build_tts(elevenlabs_voice),
         # ElevenLabs says when each word is spoken, so Lumi's caption (and the
-        # read-along highlight) follows the real audio. Aura only aligns whole
-        # sentences, which would show a sentence at once, so it keeps LiveKit's
-        # word-by-word estimate instead.
-        use_tts_aligned_transcript=elevenlabs_voice,
+        # read-along highlight) follows the real audio. LiveKit only uses this when
+        # the voice reports word timings, so on Aura it changes nothing.
+        use_tts_aligned_transcript=True,
         vad=ctx.proc.userdata["vad"],
         # v1-mini runs on the worker itself, so it's free. The default v1 goes through
         # LiveKit's cloud inference gateway when hosted, which may count against quota.
@@ -268,6 +293,7 @@ async def entrypoint(ctx: JobContext) -> None:
             run_beside(tools.send_hint(ctx.room, tools.ACTIVITY_TOPIC, payload))
 
     session.on("error", lambda ev: apologise_if_no_model_answered(session, ev))
+    session.on("error", lambda ev: switch_to_aura_if_voice_failed(session, ev))
 
     # Running totals per model, as of the last update.
     totals: dict = {}
@@ -290,10 +316,6 @@ async def entrypoint(ctx: JobContext) -> None:
         if ev.new_state == "away":
             ctx.shutdown(reason="user idle")
 
-    await ctx.connect()
-    logger.info(
-        "room connected", extra={"seconds": round(time.monotonic() - job_started, 3)}
-    )
     # The browser's participant identity is its anonymous user id.
     participant = await ctx.wait_for_participant()
     state = tools.SessionState(

@@ -161,6 +161,18 @@ button {
   color: var(--paper-faint);
 }
 
+/* The credit ElevenLabs' free plan asks for: present, but quieter than the tagline. */
+.voice-credit {
+  margin: 4px 0 0;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--paper-faint);
+}
+
+.voice-credit a {
+  color: inherit;
+}
+
 /* The lantern's light on the page, rising from the bottom. Brighter while you talk. */
 .room-light {
   position: fixed;

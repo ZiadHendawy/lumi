@@ -755,6 +755,37 @@ def test_lumi_says_sorry_only_when_every_model_failed():
     assert said == [(prompt.NO_MODEL_ANSWERED, {"add_to_chat_ctx": False})]
 
 
+def test_a_failed_elevenlabs_voice_switches_the_session_to_aura(monkeypatch):
+    # The credits are checked once per session, so ElevenLabs can run out mid-session.
+    # Without the switch LiveKit drops the reply, then closes the session after three.
+    import agent
+
+    monkeypatch.setenv("ELEVEN_API_KEY", "test")
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "test")
+    said, swapped = [], []
+    session = SimpleNamespace(
+        say=lambda text, **kw: said.append((text, kw)),
+        current_agent=SimpleNamespace(update_options=lambda **kw: swapped.append(kw)),
+    )
+    eleven = config.build_tts(elevenlabs_voice=True)
+    aura = config.build_tts(elevenlabs_voice=False)
+
+    def error(source, recoverable):
+        return SimpleNamespace(
+            error=SimpleNamespace(
+                type="tts_error", recoverable=recoverable, error="quota"
+            ),
+            source=source,
+        )
+
+    agent.switch_to_aura_if_voice_failed(session, error(eleven, True))  # a retry
+    agent.switch_to_aura_if_voice_failed(session, error(aura, False))  # nothing below
+    assert swapped == [] and said == []
+    agent.switch_to_aura_if_voice_failed(session, error(eleven, False))
+    assert isinstance(swapped[0]["tts"], deepgram.TTS)
+    assert said == [(prompt.VOICE_CUT_OUT, {"add_to_chat_ctx": False})]
+
+
 # --- Metrics for the /stats page --------------------------------------------
 
 
