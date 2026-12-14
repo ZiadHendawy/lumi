@@ -35,6 +35,7 @@ Groq's free tier was the constraint all day. gpt-oss-120b was at its 200K tokens
 | Tool: SQL + board push | 0.96–1.34 s live; 4 queries × 220 ms from the Mac | live, offline |
 | LLM call 2: first token of the reply | 0.64 s live; qwen 0.40 s (0.37–0.44, n=3) offline | live, offline |
 | TTS first audio (Aura) | 0.25–0.30 s live; 0.35 s (0.34–0.92, n=8) offline | live, offline |
+| TTS first audio (ElevenLabs Flash, the voice since 2026-12-13) | 0.19 s (0.17–1.32, n=5) offline, vs Aura 0.27 s (0.27–0.28, n=5) in the same run (2026-12-14, dev Mac). One slow run (1.3 s), not yet explained. Live: read `tts_ttfb` from `turn latency` lines once deployed | offline |
 
 **A plain reply** ("what's on my board?") skips the tool and the second call. Offline first token on qwen: 0.53 s (0.41–0.63, n=3). The M0 smoke test, with a smaller prompt and no tools, saw e2e 0.63–2.56 s (median ~0.9 s).
 
@@ -116,7 +117,7 @@ A side effect of the greeting fix: in the live log, every request tried gpt-oss-
 cd agent && uv sync
 uv run python bench_latency.py db --runs 8        # Neon (needs TEST_DATABASE_URL)
 uv run python bench_latency.py push --runs 8      # board push (needs LIVEKIT_*)
-uv run python bench_latency.py tts --runs 8       # Aura first audio for the greeting
+uv run python bench_latency.py tts --runs 8       # each voice's first audio for the greeting
 uv run python bench_latency.py llm --runs 3 --pause 20               # every model in the chain
 uv run python bench_latency.py llm --runs 3 --models 20b --pause 20  # one model (name contains "20b")
 uv run python bench_latency.py llm --runs 5 --models 20b --bare      # persona only, no tools
@@ -322,7 +323,7 @@ One end-to-end run with real audio on 2026-11-12: Playwright drove real Chrome, 
 | Reduced motion | `prefers-reduced-motion` swaps the keyframes for gentler ones | Same information, less movement. |
 | Tool activity | `tool_execution_updated` → `lumi.activity`: the lantern says what Lumi is doing, and a card being searched breathes light (label after 0.4 s, so fast tools don't flash) | A 1–3 s web search is no longer a silent pause. It's the earliest honest signal: the model has decided, the tool hasn't run. |
 | X-ray panel | Press X: the last reply's stages, the model that answered, the screen lead (agent and browser), this session's medians (time to voice, screen lead, changes and undos, models), and the prompt as the model reads it. Opens only on request; the end-of-session card speaks in the user's terms instead ("3 tasks added · 2 done"). | The three deep dives, visible while you use the app instead of only in logs. |
-| Read-along | Lumi's caption highlights its newest word, and a card lights up while Lumi says its title (`spokenTaskIds` on the audio-synced transcript) | When Lumi reads out your day, your eyes follow it on the board. Limit: Aura aligns per sentence, so the word timing is LiveKit's estimate from the speech rate, not exact; a paraphrased title doesn't light up. |
+| Read-along | Lumi's caption highlights its newest word, and a card lights up while Lumi says its title (`spokenTaskIds` on the audio-synced transcript) | When Lumi reads out your day, your eyes follow it on the board. Limit: Aura aligns per sentence, so the word timing is LiveKit's estimate from the speech rate, not exact; a paraphrased title doesn't light up. **2026-12-13:** with ElevenLabs as the voice (while its free credits last), the caption follows the word timings ElevenLabs reports (`use_tts_aligned_transcript`), so the highlight is exact; sessions on Aura keep the estimate. |
 | Memory shelf | The facts ride in every board push; `changedFacts` lights only the chip that changed | "Remembers you" is visible too, not only spoken, and it shows the stored value, not the model's claim. |
 | Source chips | `splitLinks` turns each http(s) link in a card's notes into a chip naming the site (new tab, full URL on hover); everything else stays plain text | Lumi says "according to ikea.com"; the card shows the same site, one tap from the page. Notes come from the web, so nothing in them is rendered as HTML. |
 | Night strip | The 14-day calendar from the prompt, one dot per open task; a dot flares when its task lands on that day. Click a day to see only its tasks, or open the whole month | A date change is visible as a dot moving, on the same days the model looked up. |

@@ -2,8 +2,9 @@
 
 import os
 
-from livekit.agents import llm
-from livekit.plugins import deepgram, groq, openai
+import aiohttp
+from livekit.agents import llm, tts
+from livekit.plugins import deepgram, elevenlabs, groq, openai
 
 AGENT_NAME = "lumi"  # must match the agentName the web app dispatches
 
@@ -55,6 +56,24 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest")
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 TTS_VOICE = os.getenv("TTS_VOICE", "aura-2-andromeda-en")
 
+# ElevenLabs is Lumi's voice while its free credits last; Aura is the voice otherwise.
+# Flash, not Multilingual: ~75 ms to first audio, and half the credits per character.
+# Unlike Aura, it reports when each word is spoken, so the read-along highlight follows
+# the real audio instead of LiveKit's estimate from the speech rate.
+ELEVEN_MODEL = "eleven_flash_v2_5"
+# The free plan's API can't use Voice Library voices, only premade ones and voices you
+# design or clone in your own account. This default is the plugin's own premade voice.
+ELEVEN_VOICE_ID = os.getenv("ELEVEN_VOICE_ID", "hpp4J3VqNfWAUOO0d1Us")
+ELEVEN_SUBSCRIPTION_URL = "https://api.elevenlabs.io/v1/user/subscription"
+# A session starts on ElevenLabs only if this many credits are left: ~2,000 Flash
+# characters (half a credit each on the free plan), about two minutes of speech. That is
+# a margin so a session doesn't run out halfway and lose its voice; Lumi's replies are
+# one or two short sentences.
+ELEVEN_MIN_CREDITS_LEFT = 1_000
+# The check runs while the database connects, so it rarely adds to startup. If
+# ElevenLabs is slow or down, Lumi speaks with Aura rather than make the user wait.
+ELEVEN_CHECK_TIMEOUT_SECONDS = 2
+
 
 def build_stt() -> deepgram.STT:
     return deepgram.STT(model="nova-3", language="en-US")
@@ -104,5 +123,34 @@ def sign_tool_calls_for_gemini(chat_ctx: llm.ChatContext) -> None:
             item.extra["google"] = {"thought_signature": GEMINI_PLACEHOLDER_SIGNATURE}
 
 
-def build_tts() -> deepgram.TTS:
+async def elevenlabs_credits_left() -> int | None:
+    """Credits left this month on the ElevenLabs account, or None if there is no key or
+    ElevenLabs didn't answer. Asked once per session, to choose the voice."""
+    key = os.getenv("ELEVEN_API_KEY")
+    if not key:
+        return None
+    timeout = aiohttp.ClientTimeout(total=ELEVEN_CHECK_TIMEOUT_SECONDS)
+    try:
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as http,
+            http.get(ELEVEN_SUBSCRIPTION_URL, headers={"xi-api-key": key}) as resp,
+        ):
+            resp.raise_for_status()
+            plan = await resp.json()
+        # Named "character" by the API, but on the current plans they count credits.
+        return plan["character_limit"] - plan["character_count"]
+    except (aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError):
+        return None
+
+
+def use_elevenlabs(credits_left: int | None) -> bool:
+    return credits_left is not None and credits_left >= ELEVEN_MIN_CREDITS_LEFT
+
+
+# One voice per session, chosen at the start. Not a tts.FallbackAdapter: the adapter
+# keeps word timings only if every voice in it has them, and Aura doesn't, so a
+# fallback to Aura would lose the exact read-along timing for every session.
+def build_tts(elevenlabs_voice: bool) -> tts.TTS:
+    if elevenlabs_voice:
+        return elevenlabs.TTS(model=ELEVEN_MODEL, voice_id=ELEVEN_VOICE_ID)
     return deepgram.TTS(model=TTS_VOICE)

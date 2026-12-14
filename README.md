@@ -2,8 +2,6 @@
 
 > Your to-do list, lit up and run by voice.
 
-> **Voice is paused on the live site for now.** It shows a sample board instead. To talk to Lumi, [run it locally](#run-it-locally) with your own keys.
-
 Lumi is a voice assistant that runs a task board for you. You talk, and the board changes on screen while Lumi is still saying it out loud. Every task is a lantern: the higher its priority, the brighter it glows, and finishing it puts the light out.
 
 **Try saying:**
@@ -44,7 +42,7 @@ Browser (Next.js) ──token──▶ /api/token
    │ WebRTC audio      ▲ "lumi.board": the whole board, pushed after every change
    ▼                   │
 LiveKit Cloud ◀──▶ Agent (Python, LiveKit Agents)
-                   Deepgram STT → Groq gpt-oss-120b → gpt-oss-20b → Gemini Flash-Lite → Deepgram Aura TTS
+                   Deepgram STT → Groq gpt-oss-120b → gpt-oss-20b → Gemini Flash-Lite → ElevenLabs Flash TTS (Aura when out of credits)
                    tools: tasks and facts (Neon Postgres), web search (Tavily)
 ```
 
@@ -54,7 +52,7 @@ The agent is the only thing that touches the database. After every change it rea
 |---|---|
 | `agent/` | The Python LiveKit Agents worker: persona, tools, SQL, tests and evals |
 | `web/` | The Next.js app and the `/api/token` route |
-| `docs/` | Account setup, the deep dives, a guided code tour, the plan and decision log, the stack comparison, and the smoke checklist |
+| `docs/` | Account setup, the deep dives, a guided code tour, the plan and decision log, the stack comparison, the smoke checklist and the launch checklist |
 
 New to the code? Start with [docs/CODE_MAP.md](docs/CODE_MAP.md).
 
@@ -79,6 +77,7 @@ Every collaborator uses their own keys, and every service here has a free tier. 
 | `GROQ_API_KEY` | **Yes** | [Groq console](https://console.groq.com/keys) (the main LLMs) | `agent/` |
 | `GEMINI_API_KEY` | **Yes** | [Google AI Studio](https://aistudio.google.com/apikey) (the fallback LLM) | `agent/` |
 | `DATABASE_URL` | **Yes** | [Neon](https://console.neon.tech): create a project and copy its connection string | `agent/` |
+| `ELEVEN_API_KEY` | No | [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) (the nicer voice, with exact word timing). Without it, or once its free credits run low, Lumi speaks with Deepgram Aura. Optional `ELEVEN_VOICE_ID` picks the voice | `agent/` |
 | `TAVILY_API_KEY` | For web search | [Tavily](https://app.tavily.com). Without it, the board works, but "find out..." requests fail | `agent/` |
 | `TEST_DATABASE_URL` | No | A second Neon branch (Neon console → **Branches** → new branch, e.g. `test`), so tests never touch your real board. Without it, the database tests are skipped | `agent/` |
 | `LIVEKIT_AGENT_ID` | No (maintainer and forks) | Printed by `lk agent create`. Only for deploying (see [Running your own copy](#running-your-own-copy-forks)) | `agent/` |
@@ -170,7 +169,7 @@ The agent's deploy target comes from `agent/.env.local`: `LIVEKIT_URL` picks the
    uv run --env-file .env.local -- sh -c 'lk agent update-secrets --id "$LIVEKIT_AGENT_ID" \
      --secrets "DEEPGRAM_API_KEY=$DEEPGRAM_API_KEY" --secrets "GROQ_API_KEY=$GROQ_API_KEY" \
      --secrets "GEMINI_API_KEY=$GEMINI_API_KEY" --secrets "TAVILY_API_KEY=$TAVILY_API_KEY" \
-     --secrets "DATABASE_URL=$DATABASE_URL"'
+     --secrets "DATABASE_URL=$DATABASE_URL" --secrets "ELEVEN_API_KEY=$ELEVEN_API_KEY"'
    ```
    The values come from `.env.local`, so they never appear in your shell history. LiveKit sets the `LIVEKIT_*` values itself.
 3. **Deploy (after every change to `agent/`):**

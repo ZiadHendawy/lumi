@@ -2,7 +2,7 @@
 
 **These are your own keys, for running Lumi on your machine.** They never reach the shared app. Its production keys stay in the maintainer's Vercel, LiveKit and GitHub settings and are never shared. To ship a change, open a pull request: see [How changes ship](../README.md#how-changes-ship).
 
-Lumi uses six services. Each one has a free tier. This page covers signing up, where each key is, and which line of which `.env.local` it goes on. Fill in `agent/.env.local` and `web/.env.local` as you go. The [README](../README.md#2-fill-in-your-env-files) shows how to create them.
+Lumi uses six services, plus an optional seventh (ElevenLabs, for the voice). Each one has a free tier. This page covers signing up, where each key is, and which line of which `.env.local` it goes on. Fill in `agent/.env.local` and `web/.env.local` as you go. The [README](../README.md#2-fill-in-your-env-files) shows how to create them.
 
 Dashboards change. If a button below has moved, the official page linked in each section has the current steps.
 
@@ -107,11 +107,26 @@ GRANT SELECT ON provider_usage, turn_metrics TO stats_reader;
 
 This role can read only the two metrics tables, not your tasks or facts. Take your `DATABASE_URL`, replace the user and password with `stats_reader` and the password you chose, and put the result in **`STATS_DATABASE_URL`** in `web/.env.local`. Then set **`STATS_PASSWORD`** to any password you like: it's what the browser asks for at `/stats`.
 
+## 7. ElevenLabs (optional: Lumi's nicer voice)
+
+**Gives you:** `ELEVEN_API_KEY`, and optionally `ELEVEN_VOICE_ID`
+
+Without this, Lumi speaks with Deepgram Aura and everything works. With it, Lumi speaks with ElevenLabs while the month's free credits last (about 20 minutes of speech), and the caption's highlighted word follows the audio exactly.
+
+1. Sign up at [elevenlabs.io](https://elevenlabs.io). The free plan needs no card.
+2. Open [API keys](https://elevenlabs.io/app/settings/api-keys) and create a key. If you restrict its permissions, allow **Text to Speech** and **User: Read**. Lumi reads your remaining credits at the start of each session, and without that permission it always falls back to Aura.
+3. Copy the key into **`ELEVEN_API_KEY`** in `agent/.env.local`.
+4. Optional: to choose the voice, pick a premade voice or design one (**Voices → Voice Design**), copy its voice ID, and put it in **`ELEVEN_VOICE_ID`**. On the free plan the API can't use Voice Library voices.
+
+Check it worked: start the agent and look for the `voice chosen` log line. It should say `elevenlabs` and show your credits left.
+
+Official docs: [ElevenLabs quickstart](https://elevenlabs.io/docs/quickstart)
+
 ---
 
 ## Check you have everything
 
-**`agent/.env.local`:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `DATABASE_URL` (plus `TEST_DATABASE_URL` if you made the branch).
+**`agent/.env.local`:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `DATABASE_URL` (plus `TEST_DATABASE_URL` if you made the branch, and `ELEVEN_API_KEY` if you want the ElevenLabs voice).
 
 **`web/.env.local`:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (plus the `STATS_*` lines if you want `/stats`).
 

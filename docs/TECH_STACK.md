@@ -11,6 +11,7 @@ Figures marked "third-party" come from pricing write-ups. Figures marked "measur
 |---|---|---|---|---|
 | LiveKit Cloud (Build) | Realtime audio + agent hosting | ✅ Free | 1,000 agent-session min/month (livekit.com/pricing, checked 2026-11-12), 5 concurrent sessions, 1 hosted agent | **The free agent scales to zero, so the first connection after idle has a 10–20 s cold start.** Stops at the limit, no surprise bill. |
 | Deepgram | STT (and TTS, see below) | ✅ Free credit | $200 credit, no card needed | One-time credit, not a monthly plan. More than enough for this project. |
+| ElevenLabs | TTS (the voice while credits last, added 2026-12-13) | ✅ Free, small | About 20,000 Flash characters/month ≈ 20 min of audio ([elevenlabs.io/pricing/api](https://elevenlabs.io/pricing/api), checked 2026-12-13). Non-commercial. The API can't use Voice Library voices on Free, only premade, designed or cloned ones. | Too small to be the only voice, so each session checks the credits left and falls back to Aura below 1,000 (§3). |
 | Cartesia | TTS (alternative) | ⚠️ Too small | About 20k credits/month ≈ 20–25 min of audio, non-commercial | Development and demos would use it up. **No longer the default.** |
 | Groq | LLM | ✅ Free | **Measured on our key:** per model, 1,000 requests/day, 8,000 tokens/min (qwen: 7K *input* tokens/min) and **200K tokens/day on a rolling 24 h window** (it does not reset at midnight). Chat models offered: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` (`llama-3.3-70b` is gone). | A tool turn is about 2.5K tokens (two LLM calls), so **8K tokens/min is about 3 tool turns a minute**. The daily cap is the one we actually hit: dev, CI and evals share it, and a full eval run is ~100K tokens. Because the caps are per model, a second Groq model adds a full day of capacity. |
 | Cerebras | LLM fallback (previous pick) | ❌ Card required | Free tier needs a credit card to get an API key | **Dropped.** |
@@ -25,7 +26,7 @@ Figures marked "third-party" come from pricing write-ups. Figures marked "measur
 
 **What changed because of this check:**
 - **Hosting fallback:** Fly.io is dropped. LiveKit Cloud is the only free host. To hide its cold start, the frontend starts the agent when the page loads, not when the user presses "talk". See §9.
-- **TTS:** Deepgram Aura is now the default, paid for by the same $200 credit. Cartesia and ElevenLabs are not used: their free tiers are too small, and we decided to stay on free tiers.
+- **TTS:** Deepgram Aura is now the default, paid for by the same $200 credit. Cartesia and ElevenLabs are not used: their free tiers are too small, and we decided to stay on free tiers. *(Changed 2026-12-13: ElevenLabs is the voice while its free credits last, with Aura after that. See §3.)*
 - **Database:** Neon replaces Supabase, because Neon wakes up on its own and Supabase needs a manual restore after a week idle.
 - **LLM fallback:** Gemini Flash-Lite. Cerebras was dropped because it needs a card. Other no-card options checked on 2026-11-11: SambaNova (~20 req/day), OpenRouter free models (50/day) and GitHub Models (50–150/day, possibly retired) are too small. Mistral's free plan is large but may train on prompts unless you opt out, and our prompts contain users' saved facts.
 - **Groq limits (measured):** per model, 8K tokens/min, 1,000 requests/day and 200K tokens/day on a rolling 24 h window. On 2026-11-11 we expected the per-minute cap to bite. On 2026-11-12 the daily cap did: dev, three parallel agents and CI used up the whole chain, and CI evals went red for quota (every model failed within 0.05 s), not for code.
@@ -83,12 +84,18 @@ Figures marked "third-party" come from pricing write-ups. Figures marked "measur
 
 | Option | Pros | Cons |
 |---|---|---|
-| ✅ **Deepgram Aura** | Same vendor and $200 credit as STT (one key, $0). Fast. LiveKit plugin. | Less expressive than Cartesia/ElevenLabs |
+| ✅ **ElevenLabs Flash v2.5, while its credits last** | Expressive voices, and a voice of our own (Voice Design). ~75 ms model latency (ElevenLabs' figure; ours is measured with `bench_latency.py tts`). **Reports when each word is spoken**, so the read-along is exact. LiveKit plugin (`livekit-plugins-elevenlabs`, own key: LiveKit Inference stopped serving ElevenLabs on 2026-08-31). | Free tier is ~20 min of audio a month, so it can't be the only voice |
+| ✅ **Deepgram Aura** (when ElevenLabs is out of credits, unreachable or has no key) | Same vendor and $200 credit as STT (one key, $0). Fast. LiveKit plugin. | Less expressive. Aligns only whole sentences, so the read-along's word timing is LiveKit's estimate |
 | Cartesia (Sonic) | Among the lowest time-to-first-byte. Streams over WebSockets. Natural voices. | Free tier is only about 20–25 min of audio a month |
-| ElevenLabs (Flash/Turbo) | The most expressive voices. Voice cloning (good for a "personal" touch). | Pricier. Small free quota. Its low-latency models give up some quality. |
 | OpenAI TTS | Simple API. Decent quality. | Higher latency. Paid. Not on the free-tier shortlist. |
 
-**Pick: Deepgram Aura** to stay at $0. Switching to Cartesia (latency) or ElevenLabs (expressiveness) would be a one-line change in `config.py` if a paid key were ever available.
+**Pick (changed 2026-12-13): ElevenLabs Flash while its free credits last, Aura otherwise.** Still $0. Aura was picked on 2026-11-11 because ElevenLabs' free tier is too small to be the only voice. What changed: the read-along needs exact word timing, which Aura can't give (see the decision log in PROJECT_PLAN.md), and the small tier works if Lumi only uses it while credits remain.
+
+- **One voice per session, chosen at the start** (`config.elevenlabs_credits_left`, `use_elevenlabs`). The agent asks ElevenLabs' `GET /v1/user/subscription` how many credits are left. ElevenLabs is used if 1,000 or more are left (a margin so a session doesn't lose its voice halfway). No key, an error, or no answer within 2 s means Aura, so the live site never goes silent and a collaborator without an ElevenLabs account still has a voice.
+- **Not a `tts.FallbackAdapter`.** The adapter keeps word timings only if *every* voice in it has them (`aligned_transcript=all(...)` in its source), and Aura doesn't, so ElevenLabs → Aura would lose exact timing on every session, which is the reason for the change.
+- **`use_tts_aligned_transcript` is on only with ElevenLabs.** For Aura it would align whole sentences and show a sentence at once, worse than LiveKit's word-by-word estimate.
+- **The key needs the "User: Read" permission** if you restrict it, or the credit check fails and Lumi uses Aura.
+- **Cost of the check:** one round trip before the room connects, while the database is waking up. The `voice chosen` log line records how long it took.
 
 ---
 
@@ -278,5 +285,6 @@ What the `/stats` page uses to price the traffic (`PRICES` in `web/lib/stats.ts`
 | Gemini `gemini-flash-lite-latest` | $0.30 / M input, $2.50 / M output | [ai.google.dev/gemini-api/docs/pricing](https://ai.google.dev/gemini-api/docs/pricing) | **Approximate.** Google doesn't document which model the alias points to, so it is priced as `gemini-3.5-flash-lite`, the newest and dearest Flash-Lite (3.1: $0.25 / $1.50; 2.5: $0.10 / $0.40). Paid tier, standard. |
 | Deepgram Nova-3 streaming STT | $0.0077 / min | [deepgram.com/pricing](https://deepgram.com/pricing) | Monolingual |
 | Deepgram Aura-2 TTS | $0.030 / 1,000 characters | [deepgram.com/pricing](https://deepgram.com/pricing) | |
+| ElevenLabs Flash v2.5 TTS | $0.04 / 1,000 characters | [elevenlabs.io/pricing/api](https://elevenlabs.io/pricing/api) | Checked 2026-12-13. Priced by model name: rows whose model starts with `eleven_`. |
 | Tavily search | $0.008 / credit | [tavily.com/pricing](https://www.tavily.com/pricing) | A basic search is 1 credit. Free plan: 1,000 credits/month. |
 | LiveKit Cloud agent session minutes | $0.01 / min | [livekit.com/pricing](https://livekit.com/pricing) | The overage rate on Ship ($50/month, 5,000 min included) and Scale. The free Build plan includes 1,000 min and has no overage, it stops. The page leaves out the plan fee and WebRTC minutes ($0.0005 / min after 150,000 on Ship). |

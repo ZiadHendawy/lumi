@@ -305,7 +305,7 @@ function Cost({ month, searches }: { month: { usage: UsageSum[]; replies: number
   const lines: [string, string, string][] = [
     ['Language models', 'Groq, Gemini', dollars(cost.llm)],
     ['Speech-to-text', 'Deepgram Nova-3', dollars(cost.stt)],
-    ['Voice', 'Deepgram Aura-2', dollars(cost.tts)],
+    ['Voice', 'ElevenLabs Flash, Deepgram Aura-2', dollars(cost.tts)],
     ['Web search', 'Tavily', searches === null ? '—' : dollars(cost.search)],
     ['Agent minutes', 'LiveKit Cloud', dollars(cost.agent)],
   ];

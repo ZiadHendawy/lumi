@@ -24,7 +24,7 @@ flowchart LR
   subgraph lk["LiveKit Cloud"]
     Room["Room<br/>audio + data streams"]
     subgraph agent["Agent: agent/"]
-      Voice["Deepgram STT → LLM chain → Deepgram Aura TTS"]
+      Voice["Deepgram STT → LLM chain → ElevenLabs or Aura TTS"]
       Tools["tools.py<br/>7 tools"]
     end
   end
@@ -106,7 +106,7 @@ sequenceDiagram
   T-->>A: tool result built from the stored row
   A->>M: second request with the tool result
   M-->>A: "Done, Call the bank is on for tomorrow..."
-  A-->>B: Aura voice and captions
+  A-->>B: voice and captions
   A-->>B: lumi.turn with the stage timings
 ```
 
@@ -122,7 +122,7 @@ sequenceDiagram
 | 12–14 | The tool validates the arguments, writes the row, and reads the board back once: three queries per change. | `tools.create_task`, `publish` |
 | 15 | The board reaches the browser, which parses, caches and animates the change and shows a receipt toast, before Lumi speaks. | `Board.tsx` |
 | 16–17 | The prompt is re-rendered from the same rows, and the tool's result is built from the stored row. | `refresh_instructions`, `describe` |
-| 18–20 | The model turns the tool result into one short sentence, Aura speaks it, and the caption highlights the word being spoken. | `Captions` |
+| 18–20 | The model turns the tool result into one short sentence, the voice (ElevenLabs or Aura) speaks it, and the caption highlights the word being spoken. | `Captions` |
 | 21 | The turn's timings go to the browser (X-ray), the logs and the `turn_metrics` table (`/stats`). | `log_turn_latency` |
 
 ## The agent, file by file
@@ -171,7 +171,7 @@ flowchart TD
 **`entrypoint`** runs once per room:
 
 1. starts the Neon connect (`memory.connect`) while the room connect runs, so they overlap;
-2. builds the `AgentSession` from `config.py`, with the local `v1-mini` turn detector;
+2. chooses the voice (`config.elevenlabs_credits_left`, logged as `voice chosen`) and builds the `AgentSession` from `config.py`, with the local `v1-mini` turn detector and, with ElevenLabs, `use_tts_aligned_transcript` so captions follow the real word timings;
 3. waits for the browser and builds the per-session `tools.SessionState` with its identity as the user id;
 4. reads the board and facts once, pushes them (`change: None`), and renders the prompt from the same rows;
 5. starts the session, then registers the RPCs.
@@ -248,7 +248,7 @@ What the model reads, kept short because every request re-sends it.
 
 Every provider and tunable in one place.
 
-- **Speech:** Deepgram Nova-3 (`build_stt`) and Aura (`build_tts`, `TTS_VOICE`).
+- **Speech:** Deepgram Nova-3 (`build_stt`). The voice is chosen once per session: `elevenlabs_credits_left` asks ElevenLabs for the credits left (`None` with no key, an error or after `ELEVEN_CHECK_TIMEOUT_SECONDS`), `use_elevenlabs` says yes at `ELEVEN_MIN_CREDITS_LEFT` (1,000) or more, and `build_tts` returns ElevenLabs Flash (`ELEVEN_MODEL`, `ELEVEN_VOICE_ID`) or Aura (`TTS_VOICE`). Not a `FallbackAdapter`: it would drop ElevenLabs' word timings, because Aura has none.
 - **LLM:** `build_llm` returns a `FallbackAdapter`: `GROQ_MODEL` (gpt-oss-120b) → `GROQ_BACKUP_MODELS` (gpt-oss-20b) → `GEMINI_MODEL` (Flash-Lite), all at temperature 0 and low reasoning effort, 10 s per attempt. Groq's caps are per model, so a second Groq model adds a full day of capacity. Gemini is called through the OpenAI plugin, and `sign_tool_calls_for_gemini` adds the `thought_signature` Gemini requires on calls Groq made.
 - **Limits:** session caps, `CALENDAR_DAYS` (14), `MAX_HISTORY_ITEMS` (20), `NOTES_PREVIEW_CHARS`, the memory caps (`MAX_FACTS` 20, `MAX_FACT_KEY_CHARS` 40, `MAX_FACT_VALUE_CHARS` 120, so facts cost at most ~800 prompt tokens), and the Tavily settings.
 
@@ -256,7 +256,7 @@ Every provider and tunable in one place.
 
 | File | What it is |
 |---|---|
-| `bench_latency.py` | Times each model with Lumi's real prompt and tools (`bench_llm`, `--models`, `--bare` for prompt size), Neon round trips (`bench_db`), the board push (`bench_push`) and Aura's first audio (`bench_tts`). Speech-to-text and end of turn need a microphone, so they aren't here. |
+| `bench_latency.py` | Times each model with Lumi's real prompt and tools (`bench_llm`, `--models`, `--bare` for prompt size), Neon round trips (`bench_db`), the board push (`bench_push`) and each voice's first audio (`bench_tts`: Aura, plus ElevenLabs when `ELEVEN_API_KEY` is set). Speech-to-text and end of turn need a microphone, so they aren't here. |
 | `Dockerfile` | The image LiveKit Cloud builds. Dependencies in their own cached layer, model weights baked in so a cold start downloads nothing, runs as a non-root user. |
 | `livekit.toml` | Not committed (git ignores it). `lk agent create` writes it to bind this folder to a LiveKit project and agent. Deploys take the project from `LIVEKIT_URL` and the agent from `LIVEKIT_AGENT_ID` in `.env.local` instead, so each collaborator can use their own. |
 
